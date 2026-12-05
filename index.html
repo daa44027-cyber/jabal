@@ -3607,7 +3607,7 @@ async function loadSetting(key) {
     const { data, error } = await sb.from("settings").select("value").eq("key", key).maybeSingle();
     if(error) throw error;
     return data ? data.value : null;
-  } catch(e) { console.error("loadSetting", key, e); return null; }
+  } catch(e) { console.error("loadSetting", key, (e&&(e.message||e.code)?(e.code?e.code+": ":"")+(e.message||"")+(e.hint?" | "+e.hint:""):String(e))); return null; }
 }
 function initSupabase() {
   try {
@@ -3673,7 +3673,7 @@ async function loadPublicTechs() {
     }
     publicTechs = list;
     renderPublicTechs();
-  } catch(e) { console.error("loadPublicTechs", e); }
+  } catch(e) { console.error("loadPublicTechs", (e&&(e.message||e.code)?(e.code?e.code+": ":"")+(e.message||"")+(e.hint?" | "+e.hint:""):String(e))); }
 }
 async function checkAndExpireSubscriptionIfNeeded(uid, tech) {
   if(!tech) return tech;
@@ -4085,6 +4085,43 @@ async function techOpenCustomerWhatsapp(){
   const {data,error}=await sb.rpc("get_customer_whatsapp",{p_id:m.id});
   if(error||!isValidIraqiPhone(data||"")){ if(win) win.close(); return showCustomAlert(error?orderErr(error):"رقم الزبون غير متوفر. راسله من الشات."); }
   __openWa(win,data,`مرحباً ${m.customerName||"بك"}، أنا ${currentTech?.name||"الفني"}، أتواصل معك بخصوص طلب الصيانة في تطبيق جبل: ${m.service||""}.`);
+}
+
+/* ═════════ المرحلة 2: لوحة الأدمن على Supabase ═════════ */
+async function __adminRpc(name,args,okMsg){ const {error}=await sb.rpc(name,args); if(error){ showCustomAlert("خطأ: "+orderErr(error)); return false; } if(okMsg) showCustomAlert(okMsg); loadAdminData(); loadPublicTechs(); return true; }
+async function loadAdminData(){
+  if(!currentUser) return showCustomAlert("جاري التحقق من جلسة المدير...");
+  if(currentRole!=="admin") return showCustomAlert("عذراً، ليس لديك صلاحية المدير.");
+  try{
+    const res=await Promise.all([sb.from("orders").select("*"),sb.from("technicians").select("*"),sb.from("profiles").select("*"),sb.from("reviews").select("tech_id,stars")]);
+    const bad=res.find(x=>x.error); if(bad) throw bad.error;
+    const [o,t,p,rv]=res, reviewsData={}; rv.data.forEach((r,i)=>reviewsData[i]={techUid:r.tech_id,stars:r.stars});
+    requests=o.data.map(r=>({...mapOrder(r),uid:r.customer_id})); passwordRequests=[]; technicians=[]; incompleteAccountsList=[];
+    const prof={}, accMap={}, techsMap={};
+    p.data.forEach(x=>{ prof[x.id]=x; accMap[x.id]={uid:x.id,name:x.name||"",phone:x.phone||"",email:x.email||"",city:x.city||"",area:x.area||"",neighborhood:x.neighborhood||"",role:x.role==="technician"?"فني":x.role==="admin"?"مدير":"زبون",registeredAt:Number(x.created_at||0),photoURL:""}; });
+    t.data.forEach(row=>{ const tech=mapTechRow(prof[row.id]||{},row); if(getEffectiveSubscriptionInfo(tech).expired) tech.subscriptionStatus="غير فعال"; techsMap[row.id]={...tech,_isTech:true}; });
+    p.data.forEach(x=>{ if(x.role==="technician"&&!techsMap[x.id]) techsMap[x.id]={...accMap[x.id],service:"",subservices:[],_isTech:true}; });
+    Object.values(techsMap).forEach(tech=>{ const issues=getAccountIssueReasons(tech,true); Object.assign(tech,calculateTechRating(tech.uid,reviewsData)); if(!issues.length) technicians.push(tech); else incompleteAccountsList.push({...tech,accountTypeLabel:"فني (تسجيل غير مكتمل)",isTechRecord:true,issueText:"نقص في: "+issues.join("، ")}); });
+    technicians.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+    Object.entries(accMap).forEach(([uid,a])=>{ if(techsMap[uid]||a.role==="مدير") return; const issues=getAccountIssueReasons(a,false); if(issues.length) incompleteAccountsList.push({uid,...a,accountTypeLabel:"زبون (تسجيل غير مكتمل)",isTechRecord:false,issueText:"نقص في: "+issues.join("، ")}); });
+    incompleteAccountsList.sort((a,b)=>(b.registeredAt||0)-(a.registeredAt||0));
+    allAccountsList=Object.values(accMap);
+    renderAdmin(); renderAdminActiveCities(); renderAdminTechsFullList();
+  }catch(e){ showCustomAlert("خطأ في تحميل بيانات الإدارة: "+(e.message||e)); }
+}
+async function toggleTechApprovalByAdmin(uid,cur){ if(currentRole!=="admin") return; const next=!(cur!==false); await __adminRpc("admin_set_approved",{p_tech:uid,p_approved:next},next?"تم تفعيل حساب الفني.":"تم إيقاف حساب الفني مؤقتاً."); }
+async function activateTechSubscriptionPlan(uid,plan){ if(currentRole!=="admin") return; const y=plan==="yearly"; await __adminRpc("jabal_admin_subscription",{p_tech:uid,p_plan:y?"yearly":"monthly"},y?"تم تفعيل/تمديد الاشتراك السنوي بنجاح.":"تم تفعيل/تمديد الاشتراك الشهري بنجاح."); }
+async function deactivateTechSubscription(uid){ if(currentRole!=="admin") return; await __adminRpc("jabal_admin_subscription",{p_tech:uid,p_plan:"none"},"تم إلغاء تفعيل اشتراك الفني."); }
+async function resetTechFreeJobs(uid){ if(currentRole!=="admin") return; await __adminRpc("jabal_admin_reset_free_jobs",{p_tech:uid},"تم تصفير الأعمال المجانية للفني بنجاح."); }
+async function executeRootUserDeletion(uid,name){ if(currentRole!=="admin") return showCustomAlert("يرجى تسجيل الدخول بحساب المدير أولاً."); showCustomConfirm(`هل أنت متأكد من حذف (${name}) نهائياً؟`,async()=>{ await __adminRpc("jabal_admin_delete_user",{p_uid:uid},"تم حذف الحساب نهائياً."); loadReviews(); }); }
+async function adminDeleteIncompleteItem(uid,isTech,name){ if(currentRole!=="admin") return; showCustomConfirm(`هل أنت متأكد من حذف هذا السجل غير المكتمل (${name}) نهائياً؟`,async()=>{ await __adminRpc("jabal_admin_delete_user",{p_uid:uid},"تم حذف السجل بنجاح."); }); }
+async function adminDeleteRequest(custUid,reqId){ if(currentRole!=="admin") return; showCustomConfirm("هل أنت متأكد من حذف هذا الطلب نهائياً؟",async()=>{ const {error}=await sb.from("orders").delete().eq("id",reqId); if(error) return showCustomAlert("خطأ: "+error.message); showCustomAlert("تم حذف الطلب."); loadAdminData(); }); }
+async function adminDeletePasswordRequest(){ }
+async function loadReviews(){
+  const el=$("reviewsList"); if(!el||!sb) return;
+  const {data,error}=await sb.from("reviews").select("*").order("created_at",{ascending:false}); if(error) return console.error("reviews",error);
+  if(!data.length){ el.innerHTML='<div class="empty">لا توجد تقييمات أو ملاحظات مضافة بعد. كن أول المشاركين!</div>'; return; }
+  el.innerHTML=data.map(r=>`<div class="list-item"><div style="display:flex;justify-content:space-between;align-items:center"><h4 style="margin:0;color:var(--navy)">${esc(r.name)}</h4><div class="stars">${"★".repeat(r.stars||0)}${"☆".repeat(5-(r.stars||0))}</div></div>${r.tech_name?`<div class="muted" style="margin-top:3px;">الفني: <b>${esc(r.tech_name)}</b> ${r.order_id?`• طلب #${esc(String(r.order_id).slice(-6))}`:""}</div>`:""}<p style="margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--text-main)">${esc(r.text)}</p></div>`).join("");
 }
 </script>
 </body>
