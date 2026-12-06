@@ -691,7 +691,7 @@
     <button type="button" class="auth-method-btn" id="authMethodPhone" onclick="setAuthMethod('phone')">📱 رقم الهاتف</button>
    </div>
    <div class="notice hidden" id="authPhoneNote">⚠️ إذا نسيت كلمة المرور لاحقاً، استرجاع الحسابات المسجلة بالهاتف يتم يدوياً عن طريق الإدارة وقد يستغرق وقتاً. للاسترجاع الفوري سجّل بالبريد الإلكتروني أو بحساب جوجل.</div>
-   <div class="field"><label id="authIdLabel">رقم الهاتف أو البريد الإلكتروني</label><input id="authId" class="ltr-input" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="07XXXXXXXXX أو example@gmail.com"></div>
+   <div class="field"><label id="authIdLabel">رقم الهاتف</label><input id="authId" class="ltr-input" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="07XXXXXXXXX" inputmode="tel"></div>
    <div class="field">
     <label>كلمة المرور</label>
     <div class="password-wrapper">
@@ -751,7 +751,7 @@
 <script>
 const SUPABASE_URL = "https://pgozqvricguktepommmb.supabase.co";
 const SUPABASE_KEY = "sb_publishable_UR3zQgqzX_D5Vv9fkTBLjw_EnNCybKS";
-const GOOGLE_ENABLED = false; // فعّله بعد ضبط جوجل داخل Supabase
+const GOOGLE_ENABLED = true; // يتطلب تفعيل Google في Supabase > Authentication > Providers
 const MONTHLY_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const YEARLY_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
 const MAIN_SERVICES = [
@@ -3510,7 +3510,7 @@ function openAuth(mode = "login", role = "customer") {
   fillSelect("authService");
   ["authName","authId","authPassword","authPassword2"].forEach(id => { if($(id)) $(id).value = ""; });
   $("authTerms").checked = false;
-  authMethod = "email";
+  authMethod = "phone";
   authRole = role === "technician" ? "technician" : "customer";
   switchAuthTab(mode === "register" ? "register" : "login");
   $("authModal").querySelectorAll(".google-btn,.auth-or").forEach(el => el.classList.toggle("hidden", !GOOGLE_ENABLED));
@@ -3545,8 +3545,8 @@ function setAuthMethod(method) {
   const idEl = $("authId");
   $("authPhoneNote").classList.toggle("hidden", !(authMode === "register" && authMethod === "phone"));
   if(authMode === "login") {
-    $("authIdLabel").textContent = "رقم الهاتف أو البريد الإلكتروني";
-    idEl.placeholder = "07XXXXXXXXX أو example@gmail.com"; idEl.inputMode = "text";
+    $("authIdLabel").textContent = "رقم الهاتف";
+    idEl.placeholder = "07XXXXXXXXX"; idEl.inputMode = "tel";
   } else if(authMethod === "phone") {
     $("authIdLabel").textContent = "رقم الهاتف (07XXXXXXXXX)";
     idEl.placeholder = "07XXXXXXXXX"; idEl.inputMode = "tel";
@@ -3803,7 +3803,7 @@ function formatAuthErrorMessage(e) {
 }
 async function authLogin() {
   const raw = $("authId").value.trim(), password = $("authPassword").value;
-  if(!raw || !password) return authMsg("أدخل رقم الهاتف أو البريد الإلكتروني وكلمة المرور.");
+  if(!raw || !password) return authMsg("أدخل رقم الهاتف وكلمة المرور.");
   if(raw.includes("@") ? !isValidEmailAddress(raw) : !isValidIraqiPhone(raw))
     return authMsg(raw.includes("@") ? "صيغة البريد الإلكتروني غير صحيحة." : "رقم الهاتف العراقي يجب أن يتكون من 11 رقماً ويبدأ بـ 07.");
   authBusy = true; setAuthLoading(true);
@@ -4152,6 +4152,37 @@ function __cref(path,q={}){
 }
 const __prevRef=legacyDb.ref;
 legacyDb.ref=p=>{ const s=String(p||"").split("/"); return (s[0]==="community"&&__CT[s[1]]&&sb)?__cref(String(p)):__prevRef(p); };
+
+/* ═════════ المرحلة 4: حساب الفني والملفات الشخصية والتقييمات ═════════ */
+function __tref(s){
+  const top=s[0], uid=s[1], rest=s.slice(2), last=rest.length?rest[rest.length-1]:uid;
+  const dig=v=>rest.reduce((x,k)=>x&&typeof x==="object"?x[k]:null,v)??null;
+  const TM={service:"service",subservices:"subservices",otherAppliances:"other_appliances",bio:"bio",extraInfo:"extra_info",photoURL:"photo_url",available:"available"}, PK=["name","phone","email","city","area","neighborhood"];
+  const read=async()=>{
+    if(top==="publicTechnicians"){ const {data}=await sb.from("public_technicians").select("*").eq("id",uid).maybeSingle(); return data?{...mapPublicTechRow(data),freeJobsReserved:0}:null; }
+    const {data:p}=await sb.from("profiles").select("*").eq("id",uid).maybeSingle(); if(!p) return null;
+    if(top==="technicians"){ const {data:t}=await sb.from("technicians").select("*").eq("id",uid).maybeSingle(); return t?{...mapTechRow(p,t),freeJobsReserved:0}:null; }
+    return {uid:p.id,name:p.name||"",phone:p.phone||"",email:p.email||"",city:p.city||"",area:p.area||"",neighborhood:p.neighborhood||"",role:p.role,photoURL:(p.extra&&p.extra.photoURL)||""};
+  };
+  const write=async f=>{
+    if(top==="publicTechnicians"||!f||typeof f!=="object") return;
+    const tp={}, pp={};
+    for(const k in f){ if(top==="technicians"&&TM[k]) tp[TM[k]]=f[k]; else if(PK.includes(k)) pp[k]=String(f[k]??""); }
+    if(Object.keys(tp).length){ const {error}=await sb.from("technicians").update(tp).eq("id",uid); if(error) throw error; }
+    if(Object.keys(pp).length){ const {error}=await sb.from("profiles").update(pp).eq("id",uid); if(error) throw error; }
+    if(top==="allAccounts"&&f.photoURL!==undefined){ const {data:p}=await sb.from("profiles").select("extra").eq("id",uid).maybeSingle(); const {error}=await sb.from("profiles").update({extra:{...((p&&p.extra)||{}),photoURL:f.photoURL||""}}).eq("id",uid); if(error) throw error; }
+  };
+  return { key:last, child:c=>__tref([...s,c]), async once(){ return __snap(dig(await read()),last); },
+    async update(v){ await write(v); }, async set(v){ await write(rest.length?{[rest[0]]:v}:v); },
+    async remove(){ if(top==="allAccounts"&&rest[0]==="photoURL") await write({photoURL:""}); }, on(){}, off(){} };
+}
+const __prevRef2=legacyDb.ref;
+legacyDb.ref=p=>{
+  const s=String(p||"").split("/").filter(Boolean);
+  if(sb&&["technicians","publicTechnicians","allAccounts"].includes(s[0])&&s[1]) return __tref(s);
+  if(sb&&s[0]==="reviews"&&!s[1]) return { async once(){ const {data}=await sb.from("reviews").select("id,tech_id,stars"); const o={}; (data||[]).forEach(r=>o[r.id]={techUid:r.tech_id,stars:r.stars}); return __snap(o,"reviews"); }, on(){}, off(){} };
+  return __prevRef2(p);
+};
 </script>
 </body>
 </html>
