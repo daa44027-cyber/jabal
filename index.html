@@ -717,8 +717,8 @@
 <div class="modal hidden" id="forgotPasswordModal">
  <div class="modal-box">
   <div class="modal-head"><h3>استرجاع كلمة المرور</h3><div class="close" onclick="closeModal('forgotPasswordModal')" role="button" aria-label="إغلاق">✕</div></div>
-  <div class="notice">أدخل البريد الإلكتروني ليصلك رابط إعادة التعيين. وإذا سجّلت برقم الهاتف، أدخل رقمك وسنوجّهك لمراسلة إدارة جبل عبر واتساب لمساعدتك.</div>
-  <div class="field"><label>البريد الإلكتروني أو رقم الهاتف</label><input id="forgotId" class="ltr-input" autocomplete="username" autocapitalize="off" placeholder="07XXXXXXXXX أو example@gmail.com"></div>
+  <div class="notice">أدخل رقم هاتفك ليصلك رمز على واتساب، ثم اكتب كلمة مرور جديدة بنفسك. أو أدخل بريدك الإلكتروني ليصلك رابط إعادة التعيين.</div>
+  <div class="field"><label>رقم الهاتف أو البريد الإلكتروني</label><input id="forgotId" class="ltr-input" autocomplete="username" autocapitalize="off" placeholder="07XXXXXXXXX أو example@gmail.com"></div>
   <button type="button" class="btn primary" id="forgotSubmitBtn" style="width:100%;margin-top:10px;" onclick="submitForgotPasswordRequest()">إرسال الطلب</button>
   <div id="forgotResult"></div>
  </div>
@@ -730,6 +730,16 @@
   <div class="field"><label>تأكيد كلمة المرور</label><input id="newPass2" type="password" autocomplete="new-password" placeholder="أعد كتابتها"></div>
   <button type="button" class="btn primary" style="width:100%;margin-top:10px;" onclick="saveNewPassword()">حفظ كلمة المرور</button>
   <div id="newPassResult"></div>
+ </div>
+</div>
+<div class="modal hidden" id="otpModal">
+ <div class="modal-box">
+  <div class="modal-head"><h3>رمز التحقق</h3><div class="close" onclick="closeModal('otpModal')" role="button" aria-label="إغلاق">✕</div></div>
+  <div class="notice">أرسلنا رمزاً من 6 أرقام إلى واتساب على الرقم <b class="ltr-input" id="otpPhoneLabel"></b>. أدخله هنا للمتابعة.</div>
+  <div class="field"><label>الرمز</label><input id="otpCode" class="ltr-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="text-align:center;letter-spacing:6px;font-size:20px;"></div>
+  <button type="button" class="btn primary" id="otpVerifyBtn" style="width:100%;margin-top:10px;" onclick="submitOtp()">تأكيد</button>
+  <button type="button" class="auth-link" id="otpResendBtn" onclick="resendOtp()" disabled>إعادة إرسال الرمز</button>
+  <div id="otpResult"></div>
  </div>
 </div>
 <div class="modal hidden" id="disclaimerModal">
@@ -4183,6 +4193,110 @@ legacyDb.ref=p=>{
   if(sb&&s[0]==="reviews"&&!s[1]) return { async once(){ const {data}=await sb.from("reviews").select("id,tech_id,stars"); const o={}; (data||[]).forEach(r=>o[r.id]={techUid:r.tech_id,stars:r.stars}); return __snap(o,"reviews"); }, on(){}, off(){} };
   return __prevRef2(p);
 };
+
+/* ═════════ التحقق من الرقم عبر واتساب (OTP) ═════════ */
+const toE164 = p => "+964" + normalizeIraqiPhone(p).replace(/^0/, "");
+let __otp = { mode: "", phone: "", ctx: null, timer: null };
+function __otpMsg(t, ok) { $("otpResult").innerHTML = t ? `<div class="notice ${ok ? "success" : "error"}">${esc(t)}</div>` : ""; }
+function __otpCooldown(s) {
+  clearInterval(__otp.timer); const b = $("otpResendBtn"); let n = s; b.disabled = true; b.textContent = `إعادة الإرسال بعد ${n} ث`;
+  __otp.timer = setInterval(() => { n--; if(n <= 0) { clearInterval(__otp.timer); b.disabled = false; b.textContent = "إعادة إرسال الرمز"; } else b.textContent = `إعادة الإرسال بعد ${n} ث`; }, 1000);
+}
+function openOtpModal(mode, phone, ctx) {
+  __otp = { ...__otp, mode, phone, ctx }; $("otpCode").value = ""; __otpMsg(""); $("otpPhoneLabel").textContent = phone;
+  $("otpModal").classList.remove("hidden"); __otpCooldown(60); setTimeout(() => $("otpCode").focus(), 120);
+}
+async function resendOtp() {
+  const { phone, mode } = __otp;
+  const r = mode === "signup" ? await sb.auth.resend({ type: "sms", phone }) : await sb.auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
+  if(r.error) return __otpMsg(formatAuthErrorMessage(r.error));
+  __otpMsg("تم إرسال رمز جديد إلى واتساب.", true); __otpCooldown(60);
+}
+async function submitOtp() {
+  const token = $("otpCode").value.replace(/\D/g, ""); if(token.length < 6) return __otpMsg("أدخل الرمز المكوّن من 6 أرقام.");
+  const btn = $("otpVerifyBtn"); btn.disabled = true; if(__otp.mode === "signup") authBusy = true;
+  try {
+    const { data, error } = await sb.auth.verifyOtp({ phone: __otp.phone, token, type: "sms" }); if(error) throw error;
+    clearInterval(__otp.timer); closeModal("otpModal");
+    if(__otp.mode === "signup") await finishRegistration(normalizeUser(data.user), __otp.ctx);
+    else { authBusy = false; closeModal("forgotPasswordModal"); $("newPass1").value = ""; $("newPass2").value = ""; $("newPassResult").innerHTML = ""; $("newPasswordModal").classList.remove("hidden"); }
+  } catch(e) { authBusy = false; __otpMsg(/expired|invalid/i.test(String(e?.message)) ? "الرمز غير صحيح أو انتهت صلاحيته." : formatAuthErrorMessage(e)); }
+  finally { btn.disabled = false; }
+}
+async function finishRegistration(user, c) {
+  authBusy = true; setAuthLoading(true);
+  try {
+    const upd = await sb.from("profiles").update({ name: c.name, phone: c.cleanPhone, email: c.realEmail, city: c.city, area: c.area }).eq("id", user.uid); if(upd.error) throw upd.error;
+    if(c.isTech) { const r = await sb.rpc("become_technician", { p_service: c.service, p_subservices: [] }); if(r.error) throw r.error; }
+    jabalSet("TermsAccepted", "true");
+  } catch(e) { authBusy = false; setAuthLoading(false); try { await sb.auth.signOut(); } catch(_) {} return authMsg(formatAuthErrorMessage(e)); }
+  setAuthLoading(false); await routeAfterAuth(user, { isNew: true });
+}
+async function authLogin() {
+  const raw = $("authId").value.trim(), password = $("authPassword").value;
+  if(!raw || !password) return authMsg("أدخل رقم الهاتف وكلمة المرور.");
+  if(raw.includes("@") ? !isValidEmailAddress(raw) : !isValidIraqiPhone(raw)) return authMsg(raw.includes("@") ? "صيغة البريد الإلكتروني غير صحيحة." : "رقم الهاتف العراقي يجب أن يتكون من 11 رقماً ويبدأ بـ 07.");
+  authBusy = true; setAuthLoading(true); let user = null;
+  try {
+    let res;
+    if(raw.includes("@")) res = await sb.auth.signInWithPassword({ email: raw.toLowerCase(), password });
+    else {
+      res = await sb.auth.signInWithPassword({ phone: toE164(raw), password });
+      if(res.error && /invalid/i.test(String(res.error.message))) { const r2 = await sb.auth.signInWithPassword({ email: normalizeIraqiPhone(raw) + "@jabal.app", password }); if(!r2.error) res = r2; }
+    }
+    if(res.error) throw res.error; user = normalizeUser(res.data.user);
+  } catch(e) { authBusy = false; setAuthLoading(false); return authMsg(formatAuthErrorMessage(e)); }
+  setAuthLoading(false); await routeAfterAuth(user, { welcome: true });
+}
+async function authRegister() {
+  const name = $("authName").value.trim(), raw = $("authId").value.trim(), password = $("authPassword").value, password2 = $("authPassword2").value;
+  const city = $("authCity").value, area = $("authArea").value, service = $("authService").value, isTech = authRole === "technician";
+  if(name.length < 3) return authMsg("أدخل اسمك الكامل.");
+  let cleanPhone = "", realEmail = "";
+  if(authMethod === "phone") { cleanPhone = normalizeIraqiPhone(raw); if(!isValidIraqiPhone(cleanPhone)) return authMsg("رقم الهاتف العراقي يجب أن يتكون من 11 رقماً ويبدأ بـ 07."); }
+  else { realEmail = raw.toLowerCase(); if(!isValidEmailAddress(realEmail)) return authMsg("يرجى إدخال بريد إلكتروني صحيح."); }
+  if(password.length < 6) return authMsg("كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل.");
+  if(password !== password2) return authMsg("كلمتا المرور غير متطابقتين.");
+  if(!city || !area) return authMsg("اختر المحافظة والقضاء.");
+  if(isTech && !service) return authMsg("اختر اختصاصك الرئيسي.");
+  if(!$("authTerms").checked) return authMsg("يرجى الموافقة على شروط الاستخدام أولاً.");
+  const ctx = { name, cleanPhone, realEmail, city, area, service, isTech };
+  authBusy = true; setAuthLoading(true); let user = null;
+  try {
+    if(authMethod === "phone") {
+      const { data, error } = await sb.auth.signUp({ phone: toE164(cleanPhone), password, options: { data: { name, phone: cleanPhone } } });
+      if(error) throw error;
+      if(data.session) { try { await sb.auth.signOut(); } catch(_) {} throw { message: "التحقق عبر واتساب غير مفعّل في إعدادات Supabase (Confirm phone)." }; }
+      authBusy = false; setAuthLoading(false); return openOtpModal("signup", toE164(cleanPhone), ctx);
+    }
+    const { data, error } = await sb.auth.signUp({ email: realEmail, password, options: { data: { name, phone: cleanPhone } } });
+    if(error) throw error; if(!data.session) throw { code: "email_not_confirmed", message: "confirmation required" };
+    user = normalizeUser(data.user);
+  } catch(e) {
+    authBusy = false; setAuthLoading(false);
+    if(String(e?.code || "") === "user_already_exists" || String(e?.message || "").toLowerCase().includes("already registered")) { switchAuthTab("login"); $("authId").value = raw; return authMsg("هذا الحساب مسجل مسبقاً. أدخل كلمة المرور، أو اضغط «نسيت كلمة المرور»."); }
+    return authMsg(formatAuthErrorMessage(e));
+  }
+  setAuthLoading(false); await finishRegistration(user, ctx);
+}
+async function submitForgotPasswordRequest() {
+  const raw = $("forgotId").value.trim(), out = $("forgotResult"), btn = $("forgotSubmitBtn");
+  const show = (t, ok) => out.innerHTML = `<div class="notice ${ok ? "success" : "error"}">${esc(t)}</div>`;
+  if(!raw) return show("أدخل رقم هاتفك أو بريدك الإلكتروني.", false);
+  btn.disabled = true;
+  try {
+    if(raw.includes("@")) {
+      if(!isValidEmailAddress(raw)) return show("صيغة البريد الإلكتروني غير صحيحة.", false);
+      const { error } = await sb.auth.resetPasswordForEmail(raw.toLowerCase(), { redirectTo: location.origin + location.pathname }); if(error) throw error;
+      show("إن كان هذا البريد مسجلاً لدينا فسيصلك رابط إعادة التعيين خلال دقائق.", true);
+    } else {
+      if(!isValidIraqiPhone(normalizeIraqiPhone(raw))) return show("رقم الهاتف العراقي يجب أن يتكون من 11 رقماً ويبدأ بـ 07.", false);
+      const phone = toE164(raw), { error } = await sb.auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
+      if(error) return show(/not found|signups not allowed|user/i.test(String(error.message)) ? "هذا الرقم غير مسجل لدينا." : formatAuthErrorMessage(error), false);
+      out.innerHTML = ""; openOtpModal("recovery", phone);
+    }
+  } catch(e) { show(formatAuthErrorMessage(e), false); } finally { btn.disabled = false; }
+}
 </script>
 </body>
 </html>
