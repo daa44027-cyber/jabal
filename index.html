@@ -5,16 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#052334">
 <link rel="manifest" href="manifest.json">
+<script>window.__jabalDeferredInstall=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__jabalDeferredInstall=e;window.dispatchEvent(new Event("jabal-install-ready"))});</script>
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>جبل | لصيانة المنازل</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Kufi+Arabic:wght@500;600;700;800&display=swap">
 <style>
 :root {
   /* الخطوط: Tajawal لكل النصوص، وReem Kufi للعناوين الكبيرة فقط. لتغيير الخط عدّل هذين السطرين */
-  --font-main:'Tajawal',system-ui,'Segoe UI',Tahoma,sans-serif;
-  --font-display:'Reem Kufi','Tajawal',system-ui,'Segoe UI',Tahoma,sans-serif;
+  --font-main:'IBM Plex Sans Arabic',system-ui,'Segoe UI',Tahoma,sans-serif;
+  --font-display:'Noto Kufi Arabic','IBM Plex Sans Arabic',system-ui,'Segoe UI',Tahoma,sans-serif;
   --bg-page:#fdf5e4;
   --bg-soft:#f5e6c4;
   --navy:#0a3d58;
@@ -2756,6 +2757,19 @@ footer {
 .chat-send-row{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .chat-send-row .btn{flex:0 0 auto;min-height:38px}
 [role="dialog"]:focus{outline:none}
+/* خط فخم + تثبيت ثابت */
+body,button,input,select,textarea{font-family:var(--font-main);letter-spacing:0}
+.service-card h3{font-size:12px;line-height:1.5}
+header{position:sticky;top:0;z-index:100}
+.jabal-ticker{position:relative}
+#jabalInstallBar{position:fixed;inset-inline:12px;bottom:14px;z-index:9999;display:none;align-items:center;gap:10px;background:linear-gradient(135deg,#052334,#0a3d58);color:#fff;border:1px solid rgba(242,196,72,.6);border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35);font-family:var(--font-main)}
+#jabalInstallBar.show{display:flex}
+#jabalInstallBar .ib-txt{flex:1;font-size:13px;line-height:1.6}
+#jabalInstallBar .ib-txt b{display:block;color:#f2c448;font-family:var(--font-display);font-size:14px}
+#jabalInstallBar button{border:0;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}
+#jabalInstallBar .ib-go{background:#f2c448;color:#052334;padding:9px 14px}
+#jabalInstallBar .ib-x{background:transparent;color:#fff;font-size:18px;padding:4px 8px}
+
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha256-hZaWX+kY5lZgChtWjToWj1wNPSKmAIhrtvRKZVXbAec=" crossorigin="anonymous"></script>
 </head>
@@ -2795,6 +2809,7 @@ footer {
    <button type="button" class="hamburger-btn" onclick="toggleNavDrawer()" aria-label="القائمة">☰</button>
   </div>
  </div>
+ <div class="jabal-ticker" role="status" aria-label="إعلانات جبل"><div class="jabal-ticker-track"></div></div>
 </header>
 <div class="drawer-backdrop hidden" id="navDrawerBackdrop" onclick="closeNavDrawer()"></div>
 <aside class="side-drawer hidden" id="navDrawer">
@@ -2803,6 +2818,7 @@ footer {
   <div class="close" onclick="closeNavDrawer()">✕</div>
  </div>
   <button type="button" class="drawer-nav-btn" id="jabalSoundToggleBtn" onclick="toggleJabalNotificationSound()">🔔 صوت التنبيهات: مفعّل</button>
+ <button type="button" class="drawer-nav-btn" id="drawerInstallBtn" style="display:none" onclick="closeNavDrawer(); jabalInstall(true)">📲 تثبيت التطبيق على الشاشة</button>
  <button type="button" class="drawer-nav-btn" id="drawerLoginBtn" onclick="closeNavDrawer(); openAuth('login')">🔐 تسجيل الدخول</button>
  <button type="button" class="drawer-nav-btn" id="drawerJoinTechBtn" onclick="closeNavDrawer(); openAuth('register','technician')">🛠️ انضم كفني إلى جبل</button>
  <button type="button" class="drawer-nav-btn" onclick="closeNavDrawer(); navigateToSection('reviewsChat')">⭐ التقييم والملاحظات</button>
@@ -2811,7 +2827,6 @@ footer {
 </aside>
 <main>
 <section id="home">
-<div class="jabal-ticker" role="status" aria-label="إعلانات جبل"><div class="jabal-ticker-track"></div></div>
  <div class="hero-banner" id="heroAdsCarousel" aria-live="polite">
   <div id="homeRegisteredUsersCounter" class="hero-users-pill" aria-live="polite">
    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -2861,7 +2876,6 @@ footer {
 </section>
 
 <section id="communitySection" class="container hidden">
- <div class="jabal-ticker" role="status" aria-label="إعلانات جبل"><div class="jabal-ticker-track"></div></div>
  <h2 class="section-title">مجتمع جبل</h2>
  <div id="communityOnlineCounter" class="community-online-counter" aria-live="polite"><span class="community-online-dot"></span> المتصلون الآن: <strong id="communityOnlineCount">0</strong></div>
  <div class="community-shell">
@@ -6451,6 +6465,30 @@ async function submitForgotPasswordRequest() {
     if(e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
     else if(!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
   });
+})();
+</script>
+
+<div id="jabalInstallBar" role="dialog" aria-label="تثبيت التطبيق"><div class="ib-txt"><b>ثبّت تطبيق جبل</b><span id="ibMsg">أضفه إلى الشاشة الرئيسية للوصول السريع</span></div><button class="ib-go" id="ibGo" type="button">تثبيت</button><button class="ib-x" id="ibX" type="button" aria-label="إغلاق">✕</button></div>
+<script>
+(function(){
+  var KEY="jabalInstallDismissed";
+  var isStandalone=function(){return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true};
+  var isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  var bar=document.getElementById("jabalInstallBar"),msg=document.getElementById("ibMsg"),go=document.getElementById("ibGo"),dbtn=document.getElementById("drawerInstallBtn");
+  function dismissed(){try{var t=+localStorage.getItem(KEY)||0;return Date.now()-t<3*864e5}catch(e){return false}}
+  function canShow(){return !isStandalone()&&(window.__jabalDeferredInstall||isIOS)}
+  function refresh(){if(dbtn)dbtn.style.display=canShow()?"":"none"}
+  function showBar(){if(!canShow())return;if(isIOS&&!window.__jabalDeferredInstall){msg.innerHTML="اضغط زر المشاركة <b style='display:inline;font-size:inherit'>⬆️</b> ثم «إضافة إلى الشاشة الرئيسية»";go.style.display="none"}bar.classList.add("show")}
+  window.jabalInstall=function(fromMenu){
+    var d=window.__jabalDeferredInstall;
+    if(d){d.prompt();d.userChoice.then(function(){window.__jabalDeferredInstall=null;bar.classList.remove("show");refresh()})}
+    else if(isIOS){go.style.display="none";msg.innerHTML="اضغط زر المشاركة <b style='display:inline;font-size:inherit'>⬆️</b> ثم «إضافة إلى الشاشة الرئيسية»";bar.classList.add("show")}
+  };
+  go.onclick=function(){jabalInstall()};
+  document.getElementById("ibX").onclick=function(){bar.classList.remove("show");try{localStorage.setItem(KEY,Date.now())}catch(e){}};
+  window.addEventListener("jabal-install-ready",function(){refresh();if(!dismissed())setTimeout(showBar,5000)});
+  window.addEventListener("appinstalled",function(){bar.classList.remove("show");window.__jabalDeferredInstall=null;refresh()});
+  addEventListener("load",function(){refresh();if(isIOS&&!isStandalone()&&!dismissed())setTimeout(showBar,6000)});
 })();
 </script>
 <script>if("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => console.warn("sw", e)));</script>
