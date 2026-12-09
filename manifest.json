@@ -1,13 +1,13 @@
 {
- "name": "جبل لصيانة المنازل",
- "short_name": "جبل",
+ "name": "بيتي للصيانة",
+ "short_name": "بيتي للصيانة",
  "lang": "ar",
  "dir": "rtl",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
- "background_color": "#0b241b",
- "theme_color": "#0b241b",
+ "background_color": "#052334",
+ "theme_color": "#052334",
  "icons": [
   {
    "src": "icon-192.png",
