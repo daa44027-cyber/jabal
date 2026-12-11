@@ -2926,7 +2926,7 @@ header{position:sticky;top:0;z-index:100}
  </div>
  <div class="slogan-card">
   <div class="slogan-card-text">بيتك يستاهل الأفضل</div>
-  <button type="button" class="slogan-card-btn" onclick="requireGate(() => navigateToSection('services'))">
+  <button type="button" class="slogan-card-btn" onclick="requireGate(openQuickServices)">
    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f2c448" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
    <span>اطلب الفني الآن</span>
   </button>
@@ -2985,6 +2985,7 @@ header{position:sticky;top:0;z-index:100}
 <section id="chatHubSection" class="container hidden">
  <h2 class="section-title">📋 طلباتي والطلبات الواردة</h2>
  <div id="chatHubPendingRequests"></div>
+ <div id="hubControls" class="hidden"></div>
  <div id="chatHubThreadsList"><div class="empty">جارٍ تحميل الطلبات...</div></div>
 </section>
 <section id="fullOrderChatSection" class="container hidden">
@@ -3407,6 +3408,20 @@ header{position:sticky;top:0;z-index:100}
   <button type="button" class="btn primary" id="otpVerifyBtn" style="width:100%;margin-top:10px;" onclick="submitOtp()">تأكيد</button>
   <button type="button" class="auth-link" id="otpResendBtn" onclick="resendOtp()" disabled>إعادة إرسال الرمز</button>
   <div id="otpResult"></div>
+ </div>
+</div>
+<style>
+#quickServicesModal{align-items:flex-end;padding:0}
+#quickServicesModal .modal-box{width:100%;max-width:480px;margin:0 auto;border-radius:22px 22px 0 0;animation:quickUp .25s ease-out}
+@keyframes quickUp{from{transform:translateY(100%)}to{transform:none}}
+.quick-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.quick-grid button{display:flex;flex-direction:column;align-items:center;gap:7px;padding:14px 4px;border:1.5px solid var(--border-gold);border-radius:16px;background:var(--bg-soft);color:var(--navy);font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.quick-grid svg{width:30px;height:30px}
+</style>
+<div class="modal hidden" id="quickServicesModal" onclick="if(event.target===this) closeModal('quickServicesModal')">
+ <div class="modal-box">
+  <div class="modal-head"><h3>شنو تحتاج؟</h3><div class="close" onclick="closeModal('quickServicesModal')" aria-label="إغلاق">✕</div></div>
+  <div class="quick-grid" id="quickServicesGrid"></div>
  </div>
 </div>
 <div class="modal hidden" id="disclaimerModal">
@@ -4049,6 +4064,11 @@ function buildServiceCardsHtml(list) {
       <h3>${esc(s)}</h3>
     </div>`).join("");
 }
+/* لوحة «اطلب الفني الآن»: الخدمات الرئيسية فقط */
+function openQuickServices() {
+  $("quickServicesGrid").innerHTML = MAIN_SERVICES.map(s => `<button type="button" onclick="closeModal('quickServicesModal'); requireGate(() => filterByService('${escJs(s)}'))"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SERVICE_ICON_PATHS[s] || SERVICE_ICON_PATHS["صيانة عامة"]}</svg><span>${esc(s)}</span></button>`).join("");
+  $("quickServicesModal").classList.remove("hidden");
+}
 function renderServices(){
   const mainHtml = buildServiceCardsHtml(MAIN_SERVICES);
   const otherHtml = buildServiceCardsHtml(OTHER_SERVICES);
@@ -4197,6 +4217,44 @@ async function openChatHub() {
   await renderChatHub();
 }
 let __chatHubToken = 0;
+/* سجل طلبات الفني: تصفية وبحث وإخفاء (بدون حذف) */
+const HUB_PAGE = 20;
+let hubFilter = "active", hubSearch = "", hubLimit = HUB_PAGE, hubHidden = new Set(), hubRender = null;
+function hubKind(o) {
+  if (hubHidden.has(o.id)) return "hidden";
+  if (o.status === "مرفوض من الفني") return "rejected";
+  return isOrderEndedOrCompleted(o.status, o.continuationState) ? "ended" : "active";
+}
+function renderHubControls(orders) {
+  const box = $("hubControls"); if (!box) return;
+  box.classList.remove("hidden");
+  if (!$("hubSearch")) {
+    box.innerHTML = '<div id="hubTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div><input id="hubSearch" type="search" placeholder="ابحث باسم الزبون أو المشكلة" style="width:100%;margin-bottom:10px">';
+    $("hubSearch").value = hubSearch;
+    $("hubSearch").oninput = e => { hubSearch = e.target.value; hubLimit = HUB_PAGE; hubRender?.(); };
+  }
+  const n = { active: 0, ended: 0, rejected: 0, hidden: 0 };
+  orders.forEach(o => n[hubKind(o)]++);
+  const names = { active: "الجارية", ended: "المنتهية", rejected: "المرفوضة", hidden: "المخفية" };
+  $("hubTabs").innerHTML = Object.keys(names).map(k => `<button type="button" class="btn ${k === hubFilter ? "primary" : "light"}" style="flex:1;margin:0;padding:7px 4px;min-width:0" onclick="setHubFilter('${k}')">${names[k]} (${n[k]})</button>`).join("");
+}
+function setHubFilter(k) { hubFilter = k; hubLimit = HUB_PAGE; hubRender?.(); }
+function showMoreOrders() { hubLimit += HUB_PAGE; hubRender?.(); }
+async function loadHiddenOrders(uid) {
+  const { data } = await sb.from("profiles").select("extra").eq("id", uid).maybeSingle();
+  hubHidden = new Set(data?.extra?.hiddenOrders || []);
+}
+async function toggleHideOrder(id) {
+  const uid = currentUser?.uid; if (!uid) return;
+  const hide = !hubHidden.has(id);
+  const { data, error: readErr } = await sb.from("profiles").select("extra").eq("id", uid).maybeSingle();
+  if (readErr) return showCustomAlert("تعذر الحفظ، تأكد من الإنترنت.");
+  const list = new Set(data?.extra?.hiddenOrders || []);
+  hide ? list.add(id) : list.delete(id);
+  try { await __updateOwn("profiles", uid, { extra: { ...(data?.extra || {}), hiddenOrders: [...list] } }); }
+  catch (_) { return showCustomAlert("تعذر الحفظ، حاول مرة ثانية."); }
+  hubHidden = list; hubRender?.();
+}
 async function renderChatHub() {
   const pendingBox = $("chatHubPendingRequests"), threadsBox = $("chatHubThreadsList");
   if (!pendingBox || !threadsBox || !db) return;
@@ -4204,6 +4262,8 @@ async function renderChatHub() {
   if (chatHubLiveRef) { chatHubLiveRef.off(); chatHubLiveRef = null; }
   chatHubMetaListeners.forEach(ref => ref.off()); chatHubMetaListeners = [];
   pendingBox.innerHTML = "";
+  $("hubControls")?.classList.add("hidden");
+  hubRender = null;
   threadsBox.innerHTML = '<div class="empty">جارٍ تحميل الطلبات...</div>';
   const uid = auth?.currentUser?.uid || currentUser?.uid || "";
   if (!uid) { threadsBox.innerHTML = '<div class="empty">سجّل الدخول لمتابعة طلباتك.</div>'; return; }
@@ -4212,28 +4272,38 @@ async function renderChatHub() {
     return;
   }
   const isTech = ["technician", "suspended"].includes(currentRole);
-  if (isTech) await reconcileTechnicianFreeJobs(uid);
+  if (isTech) { await reconcileTechnicianFreeJobs(uid); await loadHiddenOrders(uid); }
   const orders = {};
   const render = () => {
     const all = Object.values(orders).sort((a,b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
     const pending = isTech ? all.filter(o => isPendingTechJob(o.status)) : [];
-    const others = isTech ? all.filter(o => !isPendingTechJob(o.status)) : all;
+    let others = isTech ? all.filter(o => !isPendingTechJob(o.status)) : all;
+    let more = 0;
+    if (isTech) {
+      renderHubControls(others);
+      const q = hubSearch.trim().toLowerCase();
+      others = others.filter(o => hubKind(o) === hubFilter && (!q || `${o.customerName} ${o.problem} ${o.service}`.toLowerCase().includes(q)));
+      more = Math.max(0, others.length - hubLimit);
+      others = others.slice(0, hubLimit);
+    }
     pendingBox.innerHTML = pending.length ? `<h3 class="section-title" style="font-size:15px;">🔔 طلبات بانتظار ردك (${pending.length})</h3>` + pending.map(o => `
       <div class="pending-job-card"><h4>${esc(o.service || "طلب صيانة")} — <span class="badge">طلب جديد</span></h4>
       <div class="muted">الزبون: <b>${esc(o.customerName || "زبون")}</b> | ${esc(o.city || "")} ${esc(o.area || "")}</div>
       <p style="margin:8px 0;font-size:13px;">${esc(o.problem || "")}</p><div class="actions">
       <button class="btn primary" onclick="technicianDecision('${escJs(o.id)}','مقبول')">✅ قبول الطلب</button>
       <button class="btn danger" onclick="technicianDecision('${escJs(o.id)}','مرفوض')">❌ رفض الطلب</button></div></div>`).join("") : "";
-    if (!others.length) threadsBox.innerHTML = pending.length ? "" : '<div class="empty">لا توجد طلبات حالياً.</div>';
+    if (!others.length) threadsBox.innerHTML = isTech ? '<div class="empty">لا توجد طلبات بهذا القسم.</div>' : '<div class="empty">لا توجد طلبات حالياً.</div>';
     else threadsBox.innerHTML = others.map(o => {
       const ended = isOrderEndedOrCompleted(o.status, o.continuationState), rejected = o.status === "مرفوض من الفني";
       const status = isPendingTechJob(o.status) ? "⏳ بانتظار الرد" : rejected ? "❌ مرفوض" : ended ? "🔒 منتهي" : "🟢 العمل جارٍ";
       const person = isTech ? (o.customerName || "الزبون") : (o.assignedTechName || "الفني");
-      return `<div class="list-item"><h4>${esc(person)} — ${esc(o.service || "طلب صيانة")}</h4><div class="muted">${status} | ${o.createdAt ? new Date(o.createdAt).toLocaleString('ar-IQ-u-nu-latn') : ""}</div><p style="margin:6px 0;font-size:12.5px;">${esc(o.problem || "")}</p><div class="actions"><button class="btn secondary" onclick="openFullOrderChat('${escJs(o.id)}','${escJs(person)}')">${ended || rejected ? "📋 تفاصيل الطلب" : "📋 تفاصيل الطلب"}</button></div></div>`;
+      return `<div class="list-item"><h4>${esc(person)} — ${esc(o.service || "طلب صيانة")}</h4><div class="muted">${status} | ${o.createdAt ? new Date(o.createdAt).toLocaleString('ar-IQ-u-nu-latn') : ""}</div><p style="margin:6px 0;font-size:12.5px;">${esc(o.problem || "")}</p><div class="actions"><button class="btn secondary" onclick="openFullOrderChat('${escJs(o.id)}','${escJs(person)}')">${ended || rejected ? "📋 تفاصيل الطلب" : "📋 تفاصيل الطلب"}</button>${isTech && (ended || rejected) ? `<button class="btn light" onclick="toggleHideOrder('${escJs(o.id)}')">${hubHidden.has(o.id) ? "إظهار" : "إخفاء"}</button>` : ""}</div></div>`;
     }).join("");
+    if (more) threadsBox.insertAdjacentHTML("beforeend", `<button type="button" class="btn secondary" style="width:100%" onclick="showMoreOrders()">عرض المزيد (${more})</button>`);
     updateChatUnreadBadge(__chatBadgeCount(all, isTech));
   };
   if (__token !== __chatHubToken) return;
+  hubRender = render;
   if (chatHubLiveRef) { chatHubLiveRef.off(); chatHubLiveRef = null; }
   chatHubLiveRef = { off: liveOrders(list => { Object.keys(orders).forEach(k => delete orders[k]); list.forEach(o => orders[o.id] = o); render(); }) };
 }
@@ -5625,7 +5695,7 @@ async function sendCommunityMessage() {
     input.value = "";
     communityCancelReply();
   } catch (e) {
-    showCustomAlert("تعذر إرسال الرسالة. تحقق من جداول المجتمع وصلاحياتها في Supabase. التفاصيل: " + (e.message || ""));
+    showCustomAlert(/[\u0600-\u06FF]/.test(e.message || "") ? e.message : "تعذر إرسال الرسالة، حاول مرة ثانية.");
   }
 }
 function renderCommunityBlockedUsers() {
@@ -6010,7 +6080,7 @@ async function fetchAllRows(makeQuery, size = 1000) {
   return { data: all, error: null };
 }
 /* الصور (base64) لا تُحمّل مع القائمة: تُجلب لاحقاً على دفعات صغيرة حتى لا تتضخم الصفحة الأولى */
-const __PT_COLS = "id,name,city,area,neighborhood,service,subservices,other_appliances,bio,extra_info,available,subscription_status,subscription_type,subscription_expires_at,free_jobs_used,can_accept,completed_jobs,rating_sum,rating_count,rating_average,created_at";
+const __PT_COLS = "id,name,city,area,neighborhood,service,subservices,other_appliances,bio,extra_info,available,subscription_status,subscription_type,subscription_expires_at,completed_jobs,rating_sum,rating_count,rating_average,created_at";
 const __PROFILE_COLS = "id,name,phone,city,area,neighborhood,role,extra,created_at";
 async function fetchPublicTechRow(id) {
   let r = await sb.from("public_technicians").select(__PT_COLS + ",photo_url").eq("id", id).maybeSingle();
