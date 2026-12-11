@@ -1,4 +1,4 @@
-/* إشعارات الفني — يُضاف بعد كل السكربتات في index.html */
+/* إشعارات جبل (فني + زبون) — يُضاف بعد كل السكربتات في index.html */
 (function () {
   const PUBLIC_KEY = "BI94e_P7bGaf94yEU4n_tavdmrDf-f9l2EGNx7YCWmvGnCVlaXdei_Phwd_KRE0Y4EwGFhk8r7M0y1PFoDiisOY";
   const ua = navigator.userAgent;
@@ -69,15 +69,31 @@
     } catch (_) {}
   }
 
+  /* عداد الأيقونة في أندرويد = عدد الإشعارات الباقية في شريط الإشعارات.
+     فتح التطبيق لا يزيلها، لذلك نغلقها بأنفسنا عند فتح التطبيق/الرجوع إليه. */
+  async function clearShown() {
+    if (!supported) return;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const list = reg ? await reg.getNotifications() : [];
+      list.forEach(n => n.close());
+      if (navigator.clearAppBadge) await navigator.clearAppBadge();
+    } catch (_) {}
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) clearShown(); });
+  addEventListener("focus", clearShown);
+  clearShown();
+
   async function tick() {
     if (busy || typeof sb === "undefined" || !sb || !authReady) return;
     busy = true;
     try {
       const uid = currentUser?.uid || "";
       const isTech = uid && (currentRole === "technician" || currentRole === "suspended");
-      // خروج أو تبديل الحساب: لا تبقى إشعارات الفني السابق على الجهاز
+      const isCustomer = uid && currentRole === "customer_auth";
+      // خروج أو تبديل الحساب: لا تبقى إشعارات الحساب السابق على الجهاز
       if (supported && get(OWNER) && get(OWNER) !== uid) await drop();
-      if (!isTech) { asked = ""; fails = 0; nextTry = 0; return; }
+      if (!isTech && !isCustomer) { asked = ""; fails = 0; nextTry = 0; return; }
       if (wantOrders) { wantOrders = false; openChatHub(); }
       if (supported && Notification.permission === "granted") {
         if (savedFor !== uid && Date.now() >= nextTry) {
@@ -86,6 +102,8 @@
         }
         return;
       }
+      // الزبون لا نسأله تلقائياً؛ نسأله بعد إرسال طلبه (jabalOfferPush)
+      if (!isTech) return;
       if (asked === uid || document.querySelector(".modal:not(.hidden)")) return;
       if (Date.now() - Number(get(LATER) || 0) < LATER_MS) return;
       asked = uid;
@@ -95,7 +113,7 @@
     finally { busy = false; }
   }
 
-  // زر «تفعيل إشعارات الطلبات» في حساب الفني
+  // زر «تفعيل الإشعارات» (حساب الفني وحساب الزبون)
   window.jabalEnablePush = () => {
     const uid = currentUser?.uid;
     if (!uid) return;
@@ -105,11 +123,21 @@
     set(LATER, ""); enable(uid);
   };
 
+  // يُستدعى بعد إرسال الزبون لطلبه: وقت مناسب لطلب إذن الإشعارات
+  window.jabalOfferPush = () => {
+    const uid = currentUser?.uid;
+    if (!uid || currentRole !== "customer_auth" || !supported) return;
+    if (Notification.permission !== "default") return;
+    if (isIOS && !standalone) return;
+    if (Date.now() - Number(get(LATER) || 0) < LATER_MS) return;
+    box("تريد نخبرك بالرد؟", "يوصلك إشعار على تلفونك لما الفني يوافق على طلبك أو يرفضه، حتى لو التطبيق مسدود.", "نعم", () => enable(uid));
+  };
+
   if (inApp) {
     if (isAndroid) box("افتح بكروم", "حتى تشتغل الإشعارات، افتح جبل بمتصفح كروم قبل التسجيل.", "افتح بكروم", () => {
       location.href = "intent://" + location.host + location.pathname + "#Intent;scheme=https;package=com.android.chrome;end";
     });
-    else if (isIOS) box("افتح بسفاري", "حتى تشتغل الإشعارات للفني، من قائمة ⋯ اختر «فتح في المتصفح» قبل التسجيل.");
+    else if (isIOS) box("افتح بسفاري", "حتى تشتغل الإشعارات، من قائمة ⋯ اختر «فتح في المتصفح» قبل التسجيل.");
   }
   navigator.serviceWorker?.addEventListener("message", e => { if (e.data === "jabal-open-orders") openChatHub(); });
   navigator.serviceWorker?.startMessages?.();
