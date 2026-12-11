@@ -8,7 +8,8 @@
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const OWNER = "jabalPushOwner";
-  let savedFor = "", asked = "", busy = false, wantOrders = location.search.includes("orders=1");
+  const LATER = "jabalPushLater", LATER_MS = 3 * 24 * 60 * 60 * 1000;
+  let fails = 0, nextTry = 0, savedFor = "", asked = "", busy = false, wantOrders = location.search.includes("orders=1");
 
   const get = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
   const set = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (_) {} };
@@ -26,7 +27,7 @@
     const btn = (label, cls, fn) => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn " + cls; b.style.flex = "1"; b.textContent = label;
-      b.onclick = () => { d.remove(); fn && fn(); };
+      b.onclick = () => { d.remove(); if (fn) fn(); else set(LATER, String(Date.now())); };
       row.appendChild(b);
     };
     if (yes) btn(yes, "gold-3d", onYes);
@@ -76,19 +77,33 @@
       const isTech = uid && (currentRole === "technician" || currentRole === "suspended");
       // خروج أو تبديل الحساب: لا تبقى إشعارات الفني السابق على الجهاز
       if (supported && get(OWNER) && get(OWNER) !== uid) await drop();
-      if (!isTech) { asked = ""; return; }
+      if (!isTech) { asked = ""; fails = 0; nextTry = 0; return; }
       if (wantOrders) { wantOrders = false; openChatHub(); }
       if (supported && Notification.permission === "granted") {
-        if (savedFor !== uid) await subscribe(uid);
+        if (savedFor !== uid && Date.now() >= nextTry) {
+          try { await subscribe(uid); fails = 0; nextTry = 0; }
+          catch (e) { nextTry = Date.now() + Math.min(2000 * 2 ** ++fails, 5 * 60 * 1000); throw e; }
+        }
         return;
       }
       if (asked === uid || document.querySelector(".modal:not(.hidden)")) return;
+      if (Date.now() - Number(get(LATER) || 0) < LATER_MS) return;
       asked = uid;
       if (isIOS && !standalone) box("حتى توصلك الطلبات", "افتح الرابط بسفاري، اضغط زر المشاركة، اختر «إضافة إلى الشاشة الرئيسية»، وافتح التطبيق من الأيقونة.");
       else if (supported && Notification.permission === "default") box("تريد توصلك الطلبات على تلفونك؟", "يوصلك إشعار من يطلبك زبون، حتى لو التطبيق مسدود.", "نعم", () => enable(uid));
     } catch (e) { console.error("push", e); }
     finally { busy = false; }
   }
+
+  // زر «تفعيل إشعارات الطلبات» في حساب الفني
+  window.jabalEnablePush = () => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
+    if (isIOS && !standalone) return showCustomAlert("على الآيفون: افتح الرابط بسفاري، اضغط زر المشاركة، اختر «إضافة إلى الشاشة الرئيسية»، ثم افتح التطبيق من الأيقونة وفعّل الإشعارات.");
+    if (!supported) return showCustomAlert("هذا المتصفح لا يدعم الإشعارات. افتح التطبيق بمتصفح كروم أو سفاري.");
+    if (Notification.permission === "denied") return showCustomAlert("الإشعارات محظورة لهذا التطبيق. فعّلها من إعدادات الموقع في المتصفح (رمز القفل بجانب الرابط ← الإشعارات ← سماح)، ثم اضغط الزر مرة ثانية.");
+    set(LATER, ""); enable(uid);
+  };
 
   if (inApp) {
     if (isAndroid) box("افتح بكروم", "حتى تشتغل الإشعارات، افتح جبل بمتصفح كروم قبل التسجيل.", "افتح بكروم", () => {
