@@ -3117,6 +3117,7 @@ header{position:sticky;top:0;z-index:100}
   <div id="custProfileListBox" class="profile-list-card"></div>
   <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
    <button class="btn gold-3d" style="flex:1; min-width:180px;" onclick="openCustomerEditModal()">⚙️ استكمال وتعديل الملف الشخصي</button>
+   <button class="btn light" style="flex:1 1 100%;" onclick="window.jabalEnablePush && window.jabalEnablePush()">🔔 تفعيل إشعارات الرد على طلباتي</button>
    <button class="btn danger" style="flex:1; min-width:150px;" onclick="logout()">🚪 تسجيل الخروج</button>
   </div>
  </div>
@@ -5251,6 +5252,8 @@ function startJabalOrderSoundWatchers() {
           showJabalOrderToast("لديك عمل جديد", "دق دق دق دق دق • لديك عمل جديد", "tech-new:" + uid + ":" + m.id, "لديك عمل جديد");
       } else if (prev !== undefined && prev !== "مقبول من الفني" && m.status === "مقبول من الفني") {
         showJabalOrderToast("تمت الموافقة على طلبك", "دق دق دق دق دق • تمت الموافقة على طلبك", "customer-accepted:" + uid + ":" + m.id, "تمت الموافقة على طلبك");
+      } else if (prev !== undefined && prev !== "مرفوض من الفني" && m.status === "مرفوض من الفني") {
+        showJabalOrderToast("تم رفض طلبك", "الفني ما كدر ياخذ طلبك • تقدر تختار فني ثاني", "customer-rejected:" + uid + ":" + m.id, "تم رفض طلبك");
       }
     });
     first = false;
@@ -6373,7 +6376,7 @@ let __badgeStop=null;
 function __seenAccKey(){return 'jabalSeenAcc_'+(currentUser?.uid||'');}
 function __seenAcc(){try{return JSON.parse(localStorage.getItem(__seenAccKey())||'[]');}catch(_){return [];}}
 function __markAccSeen(id){try{const a=__seenAcc();if(id&&!a.includes(id)){a.push(id);localStorage.setItem(__seenAccKey(),JSON.stringify(a.slice(-300)));}}catch(_){} }
-function __chatBadgeCount(list,isTech){ if(isTech) return list.filter(m=>isPendingTechJob(m.status)).length; const seen=__seenAcc(); return list.filter(m=>m.status==="مقبول من الفني"&&!seen.includes(m.id)).length; }
+function __chatBadgeCount(list,isTech){ if(isTech) return list.filter(m=>isPendingTechJob(m.status)).length; const seen=__seenAcc(); return list.filter(m=>(m.status==="مقبول من الفني"||m.status==="مرفوض من الفني")&&!seen.includes(m.id)).length; }
 function startChatBadgeWatcher(){ if(__badgeStop){ __badgeStop(); __badgeStop=null; } const uid=currentUser?.uid; if(!sb||!uid||currentRole==="admin"||currentRole==="guest") return updateChatUnreadBadge(0); const isTech=["technician","suspended"].includes(currentRole); __badgeStop=liveOrders(list=>updateChatUnreadBadge(__chatBadgeCount(list,isTech))); }
 async function reconcileTechnicianFreeJobs(){ /* تُدار الآن داخل respond_order في قاعدة البيانات */ }
 async function submitCustomerOrder(){
@@ -6390,6 +6393,7 @@ async function submitCustomerOrder(){
   if(error) return showCustomAlert("تعذر إرسال الطلب: "+orderErr(error));
   $("custOrderProblem").value=""; closeModal("customerOrderModal"); startChatBadgeWatcher();
   showCustomAlert("تم إرسال طلبك للفني. سيصلك الرد وتبدأ المراسلة بعد موافقته.");
+  setTimeout(() => { try { window.jabalOfferPush && window.jabalOfferPush(); } catch(_) {} }, 600);
 }
 async function technicianDecision(orderId,decision){
   if(!currentUser||!["technician","suspended"].includes(currentRole)) return showCustomAlert("هذا الإجراء متاح للفني صاحب الطلب فقط.");
